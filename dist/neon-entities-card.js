@@ -14,7 +14,7 @@
  * Colonne de droite alignée (ctrl_width / ctrl_align) ; mode alerte : ligne rouge pulsée
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
- * @version 1.20.4
+ * @version 1.20.6
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -398,7 +398,7 @@ class NeonEntitiesCard extends HTMLElement {
   // ── Styles ─────────────────────────────────────────────────────────────────
 
   _css() {
-    const cfg = this._config;
+    const cfg = _necCssCfg(this._config);
     const hdr = (cfg.header && typeof cfg.header === 'object') ? cfg.header : {};
 
     const colorPrimary = cfg.color_primary || 'var(--primary-color, #00E8FF)';
@@ -2110,6 +2110,38 @@ class NeonEntitiesCardEditor extends HTMLElement {
 
 // ─── Registration ─────────────────────────────────────────────────────────────
 customElements.define('neon-entities-card-editor', NeonEntitiesCardEditor);
+// Valeurs de config interpolées dans les déclarations du <style> : une valeur invalide pour sa
+// propriété (`red;}:host{…}` créerait une règle) est retirée, le défaut de _css() s'applique.
+const _NEC_CSS_KEYS = {
+  color_primary: 'color', color_accent: 'color', name_color: 'color', value_color: 'color',
+  icon_color: 'color', alert_color: 'color', card_bg: 'background',
+};
+const _NEC_CSS_HDR = {
+  color: 'color', glow_color: 'color', gradient_from: 'color', gradient_to: 'color', icon_color: 'color',
+  title_size: 'font-size', icon_size: 'width', font_weight: 'font-weight',
+  letter_spacing: 'letter-spacing', title_shadow: 'text-shadow',
+};
+function _necCssOk(prop, v) {
+  if (typeof v === 'number') return true;
+  if (typeof v !== 'string' || /[<>{};]|\/\*|\*\//.test(v)) return false;
+  // nombre nu (« 20 ») : _css() le convertit en px
+  return /^\s*\d*\.?\d+\s*$/.test(v) || !!globalThis.CSS?.supports?.(prop, v);
+}
+function _necCssCfg(cfg) {
+  const out = { ...cfg };
+  for (const [k, prop] of Object.entries(_NEC_CSS_KEYS)) if (out[k] != null && out[k] !== '' && !_necCssOk(prop, out[k])) delete out[k];
+  // triplets « r,g,b » glissés dans rgba(...)
+  for (const k of ['rgb_primary', 'rgb_accent']) if (out[k] && !/^\s*(\d{1,3}\s*,\s*){2}\d{1,3}\s*$|^var\(--[\w-]+(,\s*[\d\s,]+)?\)$/.test(String(out[k]))) delete out[k];
+  if (out.header && typeof out.header === 'object') {
+    const h = { ...out.header };
+    for (const [k, prop] of Object.entries(_NEC_CSS_HDR)) if (h[k] != null && h[k] !== '' && !_necCssOk(prop, h[k])) delete h[k];
+    // nom de police : une apostrophe fermerait la chaîne CSS
+    if (h.font && !/^[\w \-]+$/.test(h.font)) delete h.font;
+    out.header = h;
+  }
+  return out;
+}
+
 // Une valeur de config interpolée dans un <style> ne doit pas pouvoir le refermer.
 function _necCfgSafe(v, path) {
   if (typeof v === 'string') return v.replace(/<\/(style)/gi, '<\\/$1');
@@ -2140,10 +2172,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.20.4 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.20.6 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.20.4 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.20.6 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );
