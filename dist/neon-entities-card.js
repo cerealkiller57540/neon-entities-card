@@ -14,7 +14,7 @@
  * Colonne de droite alignée (ctrl_width / ctrl_align) ; mode alerte : ligne rouge pulsée
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
- * @version 1.20.7
+ * @version 1.20.8
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -81,6 +81,9 @@ function _hexToTriplet(c) {
 /* ── i18n FR/EN : la clé est la chaîne française (le français s'affiche tel quel) ── */
 let _lang = 'en';
 const _EN = {
+  'Affichage': 'Display',
+  'Seuils et alertes': 'Thresholds and alerts',
+  'Effets': 'Effects',
  "(vide)": "(empty)",
  "+ Entité": "+ Entity",
  "+ Séparateur": "+ Divider",
@@ -1940,11 +1943,10 @@ class NeonEntitiesCardEditor extends HTMLElement {
       this._toggle(null, 'Afficher en-tête', true, 'header');
       this._text('header.title', 'Titre', 'ex: Maison');
       this._icon('header.icon', 'Icône (mdi)');
-      this._color('header.color', 'Couleur titre', 'rgba(var(--rgb-primary-text-color),0.85)', 'défaut : texte du thème — ex rgb(var(--rgb-lavande))');
       this._text('header.title_size', 'Taille titre', 'clamp(7px,2.6cqi,11px)');
+      this._color('header.color', 'Couleur titre', 'rgba(var(--rgb-primary-text-color),0.85)', 'défaut : texte du thème — ex rgb(var(--rgb-lavande))');
       this._select('header.font', 'Police', NEON_FONTS, '— thème HA —');
       this._toggle('header.uppercase', 'Majuscules', true);
-
       this._group('Effets avancés du titre', false, () => {
         this._text('header.font_weight', 'Épaisseur', '700');
         this._text('header.letter_spacing', 'Espacement', 'clamp(1px, 0.5cqi, 3px)');
@@ -1963,7 +1965,32 @@ class NeonEntitiesCardEditor extends HTMLElement {
         this._hint('Mêmes réglages que la neon-markdown-card. Text-shadow ci-dessus, si renseigné, remplace le glow.');
       });
     });
+
+    this._group('Pied de page', false, () => {
+      this._toggle(null, 'Afficher pied', true, 'footer');
+      this._text('footer.text', 'Texte', 'MAISON · NEO ENTITIES CARD');
+    });
+
+    this._group('Affichage', false, () => {
+      this._toggle('show_label', "Afficher le type d'entité");
+      this._group('Colonne de droite', false, () => {
+        this._select('ctrl_align', 'Alignement', [['right', 'Droite'], ['left', 'Gauche']], 'Centre (défaut)');
+        this._text('ctrl_width', 'Largeur mini (px)', '12');
+      });
+    });
+
+    this._group('Seuils et alertes', false, () => {
+      this._toggle('alerts', 'Activer (fumée, fuite, gaz, problème, batterie)', true);
+      this._text('battery_threshold', 'Seuil batterie faible (%)', '20');
+      this._color('alert_color', "Couleur d'alerte", '#FF2E4A', 'ex: #FF2E4A (hex requis)');
+      this._text('alert_period', 'Période du pulse (s)', '2.8');
+      this._text('alert_glow', 'Intensité du halo', '1');
+      this._text('alert_bg', 'Teinte du fond de ligne (0 à 0.3)', '0.08');
+      this._toggle('alert_name_white', 'Nom en blanc (sinon couleur d\'alerte)');
+    });
+
     this._group('Apparence', false, () => {
+      this._toggle('use_theme_card', 'Hériter du card-mod thème');
       this._group('Couleurs texte & icônes', false, () => {
         this._color('name_color', 'Couleur des noms',     'rgba(var(--rgb-primary-text-color),0.75)', 'défaut : texte primaire — ex rgb(var(--rgb-lavande))');
         this._color('value_color', 'Couleur des valeurs', 'rgba(var(--rgb-accent-color),0.75)',       'défaut : accent — ex #00fff9');
@@ -1976,7 +2003,6 @@ class NeonEntitiesCardEditor extends HTMLElement {
         this._color('card_bg', 'Fond de la card',          'rgba(10,6,30,0.82)',                       'ex : rgba(4,16,24,0.82) - ignore si Heriter du card-mod theme');
         this._text('bg_blur', 'Flou du fond (px)', 'vide = pas de flou');
         this._hint('Optionnel. Le flou d\'arrière-plan peut devenir opaque après navigation entre onglets (limite du backdrop-filter, corrigée par un F5) — laisser vide en cas de doute.');
-
         // Replié et en second : depuis la dérivation auto des triplets, ces champs ne
         // servent QUE si on veut décorréler les rgba() de la couleur principale.
         this._group('Décorréler les teintes RGB (avancé)', false, () => {
@@ -1987,26 +2013,12 @@ class NeonEntitiesCardEditor extends HTMLElement {
           this._rgbColor('rgb_accent', 'Teinte RGB accent',    'rgb(var(--rgb-accent-color, 0,255,249))');
         });
       });
-      this._group('Options d\'affichage', false, () => {
-        this._toggle('use_theme_card', 'Hériter du card-mod thème');
-        this._toggle('show_label', "Afficher le type d'entité");
-        this._toggle('pulse_active', 'Pulse du liseré actif', true);
-        this._toggle('flash_on_change', 'Flash de la valeur au changement');
-        this._toggle('value_glow', 'Glow valeurs & statuts', true);
-      });
-      this._group('Colonne de droite', false, () => {
-        this._select('ctrl_align', 'Alignement', [['right', 'Droite'], ['left', 'Gauche']], 'Centre (défaut)');
-        this._text('ctrl_width', 'Largeur mini (px)', '12');
-      });
-      this._group('Mode alerte', false, () => {
-        this._toggle('alerts', 'Activer (fumée, fuite, gaz, problème, batterie)', true);
-        this._text('battery_threshold', 'Seuil batterie faible (%)', '20');
-        this._color('alert_color', "Couleur d'alerte", '#FF2E4A', 'ex: #FF2E4A (hex requis)');
-        this._text('alert_period', 'Période du pulse (s)', '2.8');
-        this._text('alert_glow', 'Intensité du halo', '1');
-        this._text('alert_bg', 'Teinte du fond de ligne (0 à 0.3)', '0.08');
-        this._toggle('alert_name_white', 'Nom en blanc (sinon couleur d\'alerte)');
-      });
+    });
+
+    this._group('Effets', false, () => {
+      this._toggle('pulse_active', 'Pulse du liseré actif', true);
+      this._toggle('flash_on_change', 'Flash de la valeur au changement');
+      this._toggle('value_glow', 'Glow valeurs & statuts', true);
       this._group("Animation d'entrée", false, () => {
         this._toggle('enter_anim', 'Lignes en cascade au chargement', true);
         this._text('enter_spread', 'Étalement total (ms)', '360');
@@ -2014,10 +2026,6 @@ class NeonEntitiesCardEditor extends HTMLElement {
         this._text('enter_dur', "Durée d'entrée d'une ligne (s)", '0.38');
         this._text('enter_dx', 'Glissement (px)', '10');
       });
-    });
-    this._group('Pied de page', false, () => {
-      this._toggle(null, 'Afficher pied', true, 'footer');
-      this._text('footer.text', 'Texte', 'MAISON · NEO ENTITIES CARD');
     });
   }
 
@@ -2173,10 +2181,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.20.7 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.20.8 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.20.7 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.20.8 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );
