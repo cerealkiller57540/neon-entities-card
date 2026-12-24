@@ -14,7 +14,7 @@
  * Colonne de droite alignée (ctrl_width / ctrl_align) ; mode alerte : ligne rouge pulsée
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
- * @version 1.20.9
+ * @version 1.20.10
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -120,6 +120,9 @@ const _EN = {
  "Couleur des noms": "Name colour",
  "Couleur des valeurs": "Value colour",
  "Couleur du glow": "Glow colour",
+ "Taille du glow de l'icône": "Icon glow size",
+ "Couleur du glow de l'icône": "Icon glow colour",
+ "défaut : comme le titre": "default: same as the title",
  "Couleur primaire": "Primary colour",
  "Couleur titre": "Title colour",
  "Couleurs texte & icônes": "Text & icon colours",
@@ -473,10 +476,14 @@ class NeonEntitiesCard extends HTMLElement {
     // (coeur blanc 0.2 + 3 halos 0.4/0.8/1.0×size), et RIEN si glow desactive
     // (nmc n'a pas de fallback permanent : net par defaut, glow seulement en opt-in).
     // icon_glow_size : halo propre à l'icône (une icône fine se noie sous le halo du titre) ; vide = glow_size
-    const hdrIconGlowSize = parseFloat(hdr.icon_glow_size) || hdrGlowSize;
-    const hdrIconGlow = hdr.glow
-      ? `filter:drop-shadow(0 0 ${Math.round(hdrIconGlowSize * 0.2)}px #fff) drop-shadow(0 0 ${Math.round(hdrIconGlowSize * 0.4)}px ${hdrGlowColor}) drop-shadow(0 0 ${Math.round(hdrIconGlowSize * 0.8)}px ${hdrGlowColor}) drop-shadow(0 0 ${hdrIconGlowSize}px ${hdrGlowColor});`
-      : '';
+    // Champ vide = glow du titre ; une valeur propre à l'icône l'emporte, même titre sans glow ; 0 = aucun.
+    const iconGlow = (h, on, size, color, k = 'icon_glow_') => {
+      const own = parseFloat(h[k + 'size']), s = own >= 0 ? own : size, own_c = h[k + 'color'], c = own_c || color;
+      if (own === 0) return 'none';
+      if (!(on || own > 0 || own_c)) return '';
+      return [[.2, '#fff'], [.4, c], [.8, c], [1, c]].map(([f, v]) => `drop-shadow(0 0 ${f === 1 ? s : Math.round(s * f)}px ${v})`).join(' ');
+    };
+    const hdrIconGlow = (f => f && `filter:${f};`)(iconGlow(hdr, hdr.glow, hdrGlowSize, hdrGlowColor));
 
     // FIX fond opaque apres navigation entre onglets : backdrop-filter
     // etait applique INCONDITIONNELLEMENT ici. Or il ne floute que ce qui est
@@ -1710,7 +1717,7 @@ class NeonEntitiesCardEditor extends HTMLElement {
 
   _text(key, label, ph = '') {
     const w = this._row(label).wrap;
-    const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = _t(ph); inp.value = this._read(key) ?? '';
+    const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = _t(ph); inp.dataset.key = key; inp.value = this._read(key) ?? '';
     inp.addEventListener('change', () => this._set(key, inp.value || undefined));
     w.appendChild(inp); return inp;
   }
@@ -1835,7 +1842,7 @@ class NeonEntitiesCardEditor extends HTMLElement {
     const wrap = document.createElement('div'); wrap.className = 'field-wrap';
     const inp = document.createElement('input'); inp.type = 'text'; inp.value = value ?? '';
     if (entity) { inp.setAttribute('list', 'neon-ent-list'); inp.autocomplete = 'off'; }
-    inp.placeholder = _t(ph);
+    inp.placeholder = _t(ph); inp.dataset.key = `entities.${idx}.${field}`;
     inp.addEventListener('change', () => this._setEnt(idx, field, inp.value || undefined));
     wrap.appendChild(inp); row.appendChild(lbl); row.appendChild(wrap); parent.appendChild(row);
     return inp;
@@ -1888,7 +1895,8 @@ class NeonEntitiesCardEditor extends HTMLElement {
       .row label { flex:0 0 150px;font-size:12px;color:var(--ned-label); }
       .row label .mdi-link { color:var(--ned-accent);font-size:9px;text-transform:none;letter-spacing:0; }
       .field-wrap { flex:1;min-width:0;display:flex; }
-      input[type=text],select { flex:1;width:100%;padding:4px 8px;border:1px solid var(--ned-line);border-radius:4px;background:var(--card-background-color);color:var(--primary-text-color);font-size:12px;outline:none;box-sizing:border-box; }
+      input[type=number]::-webkit-inner-spin-button { opacity:1; }
+      input[type=text],input[type=number],select { flex:1;width:100%;padding:4px 8px;border:1px solid var(--ned-line);border-radius:4px;background:var(--card-background-color);color:var(--primary-text-color);font-size:12px;outline:none;box-sizing:border-box; }
       select { cursor:pointer; }
       input:focus,select:focus { box-shadow:0 0 0 1px var(--primary-color); }
       .color-row { display:flex;gap:8px;flex:1; }
@@ -1962,7 +1970,8 @@ class NeonEntitiesCardEditor extends HTMLElement {
         this._toggle('header.flicker', 'Scintillement du titre');
         this._color('header.icon_color', "Couleur de l'icône", this._read('header.color') || 'rgba(var(--rgb-primary-text-color),0.85)', 'défaut : couleur du titre');
         this._text('header.icon_size', "Taille de l'icône", 'défaut : 1.2 × la taille du titre');
-        this._text('header.icon_glow_size', "Glow de l'icône", 'défaut : taille du glow du titre');
+        this._text('header.icon_glow_size', "Taille du glow de l'icône", '');
+        this._color('header.icon_glow_color', "Couleur du glow de l'icône", this._read('header.glow_color') || 'var(--primary-color, #00E8FF)', 'défaut : comme le titre');
         this._hint('Mêmes réglages que la neon-markdown-card. Text-shadow ci-dessus, si renseigné, remplace le glow.');
       });
     });
@@ -2119,6 +2128,81 @@ class NeonEntitiesCardEditor extends HTMLElement {
 }
 
 // ─── Registration ─────────────────────────────────────────────────────────────
+// Champs numériques à flèches : clé → { base, pas, min, max, px }.
+// base = valeur réelle quand le champ est vide (nombre, ou fonction de n(clé) pour un défaut qui dépend d'un autre champ).
+// px = CSS posé tel quel par la card : un nombre nu reçoit l'unité.
+// Une valeur en em, rem ou clamp() garde un champ texte : un type=number l'afficherait vide.
+((Editor, table) => {
+  const P = Editor.prototype, NB = /^\s*(-?(?:\d+\.?\d*|\.\d+))\s*(?:px)?\s*$/;
+  const nb = v => { const m = NB.exec(v ?? ''); return m ? +m[1] : null; };
+  const cle = el => (el.dataset.section ? el.dataset.section + '.' : '') + (el.dataset.key || el.dataset.k || '');
+  const def = k => table[k] || table[k.replace(/\.\d+\./, '.*.')];
+  const champs = ed => [...(ed.shadowRoot || ed).querySelectorAll('input')].filter(el => /^(text|number)$/.test(el.type) && def(cle(el)));
+  const libre = el => el.getRootNode().activeElement !== el;
+  const base = (ed, k) => {
+    const b = def(k)?.base;
+    return typeof b === 'function' ? b(q => nb(champs(ed).find(el => cle(el) === q)?.value) ?? base(ed, q), ed) : b;
+  };
+  const montre = ed => champs(ed).filter(libre).forEach(el => {
+    const k = cle(el), d = def(k), v = String(el.value).trim(), n = nb(v);
+    el.type = v && n === null ? 'text' : 'number';
+    if (d.pas != null) el.step = d.pas;
+    if (d.min != null) el.min = d.min;
+    if (d.max != null) el.max = d.max;
+    el.value = n ?? v;
+    if (d.base != null) el.placeholder = base(ed, k);
+  });
+  // champ vide : les flèches partent du défaut affiché, pas de zéro
+  const amorce = (ed, el) => {
+    if (el?.type !== 'number' || el.value !== '' || el.validity.badInput) return;
+    const b = base(ed, cle(el)) ?? nb(el.placeholder);
+    if (b != null) { el.value = b; el._amorce = true; }
+  };
+  const branche = ed => {
+    if (ed._fleches) return;
+    ed._fleches = true;
+    const r = ed.shadowRoot || ed;
+    r.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse' && e.offsetX > e.target.offsetWidth - 28) amorce(ed, e.target); }, true);
+    r.addEventListener('keydown', e => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') amorce(ed, e.target); }, true);
+    r.addEventListener('input', e => { e.target._amorce = false; }, true);
+    const annule = e => { if (e.target._amorce) { e.target.value = ''; e.target._amorce = false; } };
+    r.addEventListener('pointerup', annule, true);
+    r.addEventListener('focusout', e => { annule(e); setTimeout(() => montre(ed)); });
+  };
+  for (const m of ['_render', '_renderEditor', '_build', '_syncValues', '_sync', '_buildEditor', '_syncEditor']) {
+    const f = P[m];
+    if (f) P[m] = function (...a) {
+      champs(this).filter(libre).forEach(el => { el.type = 'text'; });
+      const r = f.apply(this, a);
+      branche(this); montre(this);
+      return r;
+    };
+  }
+  if (Object.values(table).some(d => d.px)) {
+    const f = P._set;
+    P._set = function (k, v, ...a) { return f.call(this, k, def(k)?.px && v !== '' && nb(v) !== null ? nb(v) + 'px' : v, ...a); };
+  }
+})(NeonEntitiesCardEditor, {
+  'header.title_size': { base: 11, pas: 1, min: 6 },
+  'header.font_weight': { base: 700, pas: 100, min: 100, max: 900 },
+  'header.letter_spacing': { base: 2, pas: 0.5, min: -20, px: 1 },
+  'header.glow_size': { base: 12, pas: 1, min: 1 },
+  'header.icon_size': { base: n => Math.round(n('header.title_size') * 1.2), pas: 1, min: 6 },
+  'header.icon_glow_size': { base: n => n('header.glow_size'), pas: 1, min: 0 },
+  ctrl_width: { base: 12, pas: 1, min: 0 },
+  battery_threshold: { base: 20, pas: 1, min: 0, max: 100 },
+  alert_period: { base: 2.8, pas: 0.1, min: 0.1 },
+  alert_glow: { base: 1, pas: 0.1, min: 0 },
+  alert_bg: { base: 0.08, pas: 0.01, min: 0, max: 0.3 },
+  bg_blur: { base: 0, pas: 1, min: 0 },
+  enter_spread: { base: 360, pas: 20, min: 0 },
+  enter_min: { base: 50, pas: 5, min: 0 },
+  enter_dur: { base: 0.38, pas: 0.02, min: 0 },
+  enter_dx: { base: 10, pas: 1 },
+  'entities.*.alert_below': { pas: 1 },
+  'entities.*.alert_above': { pas: 1 },
+  'entities.*.decimal_places': { base: 1, pas: 1, min: 0, max: 6 },
+});
 customElements.define('neon-entities-card-editor', NeonEntitiesCardEditor);
 // Valeurs de config interpolées dans les déclarations du <style> : une valeur invalide pour sa
 // propriété (`red;}:host{…}` créerait une règle) est retirée, le défaut de _css() s'applique.
@@ -2127,7 +2211,7 @@ const _NEC_CSS_KEYS = {
   icon_color: 'color', alert_color: 'color', card_bg: 'background',
 };
 const _NEC_CSS_HDR = {
-  color: 'color', glow_color: 'color', gradient_from: 'color', gradient_to: 'color', icon_color: 'color',
+  color: 'color', glow_color: 'color', icon_glow_color: 'color', gradient_from: 'color', gradient_to: 'color', icon_color: 'color',
   title_size: 'font-size', icon_size: 'width', font_weight: 'font-weight',
   letter_spacing: 'letter-spacing', title_shadow: 'text-shadow',
 };
@@ -2182,10 +2266,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.20.9 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.20.10 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.20.9 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.20.10 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );
