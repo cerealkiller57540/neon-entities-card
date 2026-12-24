@@ -14,7 +14,7 @@
  * Colonne de droite alignée (ctrl_width / ctrl_align) ; mode alerte : ligne rouge pulsée
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
- * @version 1.21.6
+ * @version 1.21.7
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -383,6 +383,7 @@ class NeonEntitiesCard extends HTMLElement {
       enter_dx:         _num(config.enter_dx, 10),
     };
     this._build();
+    this._syncLight();
   }
 
   static getConfigElement() { return document.createElement('neon-entities-card-editor'); }
@@ -412,7 +413,9 @@ class NeonEntitiesCard extends HTMLElement {
   }
 
   set hass(hass) {
+    const _th = this._hass?.themes, _sel = this._hass?.selectedTheme;
     this._hass = hass;
+    if (hass?.themes !== _th || hass?.selectedTheme !== _sel) this._syncLight();
     const _chg = _setLang(hass);   // langue changée : reconstruire (les libellés de build sont figés)
     // Rebuild si le shadowRoot a été vidé (ex: reconnexion après mode edit)
     if (_chg || !this.shadowRoot.querySelector('ha-card')) {
@@ -420,6 +423,20 @@ class NeonEntitiesCard extends HTMLElement {
       return;
     }
     this._update();
+  }
+
+  // Thème clair = texte du thème sombre. Jugé sur la couleur calculée ici, donc valable
+  // aussi pour un thème posé sur la vue seule, que hass.themes.darkMode ignore.
+  // card_bg choisi = l'utilisateur gère son contraste, on ne touche à rien.
+  _syncLight() {
+    if (!this.isConnected) return;   // aucun style calculé hors du document
+    const probe = document.createElement('i');
+    probe.style.cssText = 'display:none;color:var(--primary-text-color, #fff)';
+    this.shadowRoot.appendChild(probe);
+    const m = getComputedStyle(probe).color.match(/^rgba?\(\s*([\d.]+)[ ,]+([\d.]+)[ ,]+([\d.]+)/);
+    probe.remove();
+    const lum = m ? (0.299 * m[1] + 0.587 * m[2] + 0.114 * m[3]) : 255;
+    this.classList.toggle('light', lum < 110 && !this._config?.card_bg);
   }
 
   // ── Styles ─────────────────────────────────────────────────────────────────
@@ -1000,6 +1017,39 @@ class NeonEntitiesCard extends HTMLElement {
       @keyframes nec-row-in { from { opacity: 0; transform: translateX(calc(-1 * var(--nec-enter-dx, 10px))); } }
       @media (prefers-reduced-motion: reduce) { .entities-list.enter > * { animation: none; } }
       ${cfg.row_style === 'shutter' ? this._cssShutter(cfg) : ''}
+      ${this._cssLight(cfg, hdr)}
+    `;
+  }
+
+  // Thème clair (classe posée par _syncLight) : fond du thème, teintes foncées par le
+  // texte, halos retirés. Une couleur choisie dans la config reste telle quelle.
+  _cssLight(cfg, hdr) {
+    const ink = (c, k) => `color-mix(in srgb, ${c} ${k}%, var(--primary-text-color))`;
+    return `
+      ${cfg.use_theme_card ? '' : `
+      :host(.light) ha-card {
+        background: var(--ha-card-background, var(--card-background-color, #fff)) !important;
+        border-color: rgba(var(--nec-uv), 0.30) !important;
+        box-shadow: 0 2px 12px rgba(0,0,0,0.12);
+      }`}
+      ${cfg.value_color ? '' : `:host(.light) { --nec-val: ${ink('rgb(var(--nec-cy))', 45)}; }
+      :host(.light) .sensor-val { color: var(--nec-val); }`}
+      :host(.light) .sensor-val, :host(.light) .num-val, :host(.light) .pos-pct,
+      :host(.light) .badge, :host(.light) .state-label, :host(.light) .sub b,
+      :host(.light) .sub .strong, :host(.light) .nbtn { text-shadow: none; }
+      ${hdr.title_shadow ? '' : ':host(.light) .hdr-title { text-shadow: none; }'}
+      :host(.light) .badge.inactive, :host(.light) .state-label { color: ${ink('rgb(var(--nec-cy))', 40)}; }
+      :host(.light) .badge.active { color: ${ink('rgb(var(--rgb-error-color, 255,60,60))', 65)}; }
+      :host(.light) .num-val.temp { color: ${ink('var(--warning-color, #FFB450)', 45)}; }
+      :host(.light) .nbtn { color: ${ink('rgb(var(--nec-uv))', 60)}; }
+      :host(.light) .sub b, :host(.light) .sub .strong { color: ${ink('var(--t)', 50)}; }
+      :host(.light) .footer-text { opacity: 0.6; }
+      :host(.light) .cbtn { box-shadow: inset 0 1px 0 rgba(255,255,255,0.7); }
+      :host(.light) .cbtn svg { stroke: ${ink('var(--nec-a)', 45)}; filter: none; }
+      :host(.light) .row.alert .meta-name, :host(.light) .row.alert .badge,
+      :host(.light) .row.alert .sensor-val, :host(.light) .row.alert .num-val {
+        color: ${ink('rgb(var(--nec-alert-rgb))', 80)}; text-shadow: none;
+      }
     `;
   }
 
@@ -1781,6 +1831,7 @@ class NeonEntitiesCard extends HTMLElement {
   }
 
   connectedCallback() {
+    this._syncLight();
     if (this.shadowRoot.querySelector('ha-card') && this._hass) this._update();
   }
 }
@@ -2431,10 +2482,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.21.6 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.21.7 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.21.6 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.21.7 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );

@@ -11,13 +11,13 @@
 
 [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=cerealkiller57540&repository=neon-entities-card&category=plugin)
 
-<img src="https://raw.githubusercontent.com/cerealkiller57540/neon-entities-card/main/images/main.gif" alt="Neon Entities Card with a gate, a garage door, a shutter, a lamp, an air conditioner, a boiler setpoint and three sensors; the smoke detector battery row pulses red" width="440">
+<img src="https://raw.githubusercontent.com/cerealkiller57540/neon-entities-card/main/images/main.gif" alt="Neon Entities Card in the shutter row style: the slats of the living room shutter go down and up behind its row, the open gate is amber, the lamp turns green when on, and the smoke detector battery row is red" width="440">
 
 </div>
 
 A drop-in replacement for the built-in entities card. Each row picks its control from the entity's domain: a neon toggle for switches, open / stop / close buttons and a position bar for covers, − / + steppers for climates and numbers, a state badge for binary sensors, a glowing value for sensors. The header uses the same neon title engine as [neon-markdown-card](https://github.com/cerealkiller57540/neon-markdown-card), so both cards sit side by side with matching titles.
 
-*Screenshot taken with made-up entities and the Neo Tokyo theme. The screenshot shows the French interface.*
+*Screenshot taken with made-up entities and the Neo Tokyo theme, using the shutter row style (`row_style: shutter`). Leave that option out for the classic rows.*
 
 ## ✨ Features
 
@@ -50,6 +50,7 @@ This is the configuration of the screenshot above.
 
 ```yaml
 type: custom:neon-entities-card
+row_style: shutter
 header:
   title: HOME CONTROL
   icon: mdi:home-lightning-bolt
@@ -66,23 +67,23 @@ entities:
     tap_action: impulse
   - entity: binary_sensor.garage_door
     name: Garage door
+  - type: divider
   - entity: cover.living_room_shutter
-    name: Shutter
-    secondary_info: state
+    name: Living room
+    status_entity: binary_sensor.living_room_window
+  - entity: cover.kitchen_shutter
+    name: Kitchen
   - type: divider
   - entity: switch.desk_lamp
     name: Desk lamp
+    icon: mdi:desk-lamp
   - entity: climate.bedroom
     name: Bedroom AC
-  - entity: number.boiler_target
-    name: Boiler target
   - type: divider
   - entity: sensor.outdoor_temperature
     name: Outdoor
   - entity: sensor.smoke_detector_battery
     name: Smoke detector battery
-  - entity: binary_sensor.kitchen_leak
-    name: Kitchen leak
 ```
 
 ## ⚙️ Options
