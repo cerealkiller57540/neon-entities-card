@@ -25,6 +25,7 @@ A drop-in replacement for the built-in entities card. Each row picks its control
 - **Alerts**: a row turns red and pulses when a smoke, leak, gas, CO, problem, heat or cold sensor is `on`, or when a battery sensor drops below `battery_threshold`. Add your own rule per row with `alert_state`, `alert_below` or `alert_above`, or switch it off with `alert: false`.
 - **`status_entity`**: show a second entity on the same row, for example the contact sensor next to the gate switch that opens it.
 - **`tap_action: impulse`**: for momentary relays (gates, garage openers), the toggle turns on and back off after `impulse_duration` ms.
+- **Shutter row style** (`row_style: shutter`): the slats of a cover follow its position behind the row, each state is written in plain text under the name (*Window open*, *Shutter 45 %*), and what is open turns amber.
 - **Neon header and footer**: icon, glow, two-colour gradient, flicker; optional footer line.
 - **Entry cascade**: rows slide in one after the other when the card appears.
 - Inherits your theme colours by default. Looping decorations are switched off on phones and tablets to save battery.
@@ -99,11 +100,12 @@ entities:
 | `pulse_active` | `true` | Active icons breathe |
 | `value_glow` | `true` | Glowing values |
 | `flash_on_change` | `false` | Flash a row when its state changes |
+| `row_style` | — | `shutter` = each row shows its state in plain text, covers draw their slats behind the row. Empty = classic rows |
 | `show_label` | `false` | Show the domain label under each name |
 | `ctrl_width` / `ctrl_align` | `12` / `center` | Width and alignment of the control column |
 | `alerts` | `true` | Enable alert rows |
 | `battery_threshold` | `20` | Battery level (%) that raises an alert |
-| `alert_color` / `alert_period` | `#FF2E4A` / `2.8` | Alert colour and pulse period (s) |
+| `alert_color` / `alert_period` | theme error colour / `2.8` | Alert colour (hex or `var(--x)`) and pulse period (s) |
 | `alert_glow` / `alert_bg` / `alert_name_white` | `1` / `0.08` / `false` | Alert glow strength, background opacity, keep the name white |
 | `enter_anim` | `true` | Entry cascade |
 | `enter_spread` / `enter_min` / `enter_dur` / `enter_dx` | `360` / `50` / `0.38` / `10` | Total spread (ms), minimum step (ms), row duration (s), slide distance (px) |

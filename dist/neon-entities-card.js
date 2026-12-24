@@ -14,7 +14,7 @@
  * Colonne de droite alignée (ctrl_width / ctrl_align) ; mode alerte : ligne rouge pulsée
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
- * @version 1.20.10
+ * @version 1.21.6
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -78,9 +78,26 @@ function _hexToTriplet(c) {
   return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)).join(',');
 }
 
+// Triplet d'une couleur de config : hex converti, var(--x) lue via --rgb-x (HA génère ce
+// jumeau pour les couleurs hex d'un thème). null si la couleur n'est pas décomposable.
+function _triplet(c, dflt) {
+  const v = typeof c === 'string' && c.trim().match(/^var\(\s*--([\w-]+)/);
+  return v ? `var(--rgb-${v[1]}, ${dflt})` : _hexToTriplet(c);
+}
+
 /* ── i18n FR/EN : la clé est la chaîne française (le français s'affiche tel quel) ── */
 let _lang = 'en';
 const _EN = {
+ "Style des lignes": "Row style",
+ "Volet : lames et état en clair": "Shutter: slats and plain-text state",
+ "Classique (défaut)": "Classic (default)",
+ "fenêtre": "window", "porte": "door", "contact": "contact",
+ "ouvert": "open", "ouverte": "open", "fermé": "closed", "fermée": "closed",
+ "indisponible": "unavailable", "Indisponible": "Unavailable", "inconnu": "unknown", "Inconnu": "Unknown",
+ "Porte": "Door", "Fenêtre": "Window", "Portail": "Gate", "Rideau": "Curtain", "Store": "Blind", "Volet": "Shutter",
+ "Ouverture": "Opening", "Fermeture": "Closing",
+ "Allumé": "On", "Éteint": "Off", "Activé": "On", "Arrêté": "Off",
+ "Pile faible": "Low battery", "Alerte": "Alert",
  "défaut : texte du thème — ex rgb(var(--rgb-lavande))": "default: theme text — e.g. rgb(var(--rgb-lavande))",
   'Affichage': 'Display',
   'Seuils et alertes': 'Thresholds and alerts',
@@ -242,7 +259,7 @@ const _EN = {
  "ex : rgba(4,16,24,0.82) - ignore si Heriter du card-mod theme": "e.g. rgba(4,16,24,0.82) - ignored if Inherit card-mod theme is on",
  "ex: #00fff9 / var(--accent-color)": "e.g. #00fff9 / var(--accent-color)",
  "ex: #6200EA / var(--primary-color)": "e.g. #6200EA / var(--primary-color)",
- "ex: #FF2E4A (hex requis)": "e.g. #FF2E4A (hex required)",
+ "ex: #FF2E4A / var(--error-color)": "e.g. #FF2E4A / var(--error-color)",
  "ex: #FF3366 / rgb(var(--rgb-lavande)) / var(--primary-color)": "e.g. #FF3366 / rgb(var(--rgb-lavande)) / var(--primary-color)",
  "ex: 0,180,255": "e.g. 0,180,255",
  "ex: 20": "e.g. 20",
@@ -305,6 +322,9 @@ function stateLabel(state) {
 // Zigbee ouvert une fois) → fausse alerte permanente. alert_state pour l'ajouter.
 const ALERT_BINARY_DC = new Set(['smoke', 'moisture', 'gas', 'carbon_monoxide', 'safety', 'problem', 'battery', 'heat', 'cold']);
 
+// device_class dont l'état 'on' veut dire « ouvert ».
+const OPENING_DC = new Set(['door', 'window', 'garage_door', 'opening', 'lock']);
+
 // ─── Card ─────────────────────────────────────────────────────────────────────
 function _necEsc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => (
@@ -318,7 +338,6 @@ class NeonEntitiesCard extends HTMLElement {
     this._hass   = null;
     this._config = {};
     this._ac     = null; // AbortController — cleanup listeners on rebuild/disconnect
-    this._impulseTimers = new Set();
     this._pend = new Map(); // valeur visée +/- en attente d'envoi, par entité (cf _step)
     // flicker du titre : desynchronise par card, comme la neon-markdown-card
     const necRnd = (a, b) => a + Math.random() * (b - a);
@@ -344,13 +363,14 @@ class NeonEntitiesCard extends HTMLElement {
       pulse_active:    config.pulse_active    ?? true,
       flash_on_change: config.flash_on_change ?? false,
       show_label:      config.show_label      ?? false,
+      row_style:       config.row_style === 'shutter' ? 'shutter' : '',
       value_glow:      config.value_glow      ?? true,
       alerts:            config.alerts            ?? true,
       battery_threshold: _num(config.battery_threshold, 20),
       // Défauts
       ctrl_width:       _num(config.ctrl_width, 12),
       ctrl_align:       config.ctrl_align       || 'center',
-      alert_color:      config.alert_color      || '#FF2E4A',
+      alert_color:      config.alert_color      || '',
       alert_period:     _num(config.alert_period, 2.8),
       alert_glow:       _num(config.alert_glow, 1),
       alert_bg:         _num(config.alert_bg, 0.08),
@@ -426,8 +446,8 @@ class NeonEntitiesCard extends HTMLElement {
     // saisir la couleur en haut suffit, les champs RGB ne servent plus qu'a decorreler
     // volontairement les deux (cas rare). Ordre : champ explicite > derive de la
     // couleur si elle est en hex > fallback theme (identique a avant).
-    const rgbPrimary   = cfg.rgb_primary || _hexToTriplet(cfg.color_primary) || 'var(--rgb-primary-color, 98,0,234)';
-    const rgbAccent    = cfg.rgb_accent  || _hexToTriplet(cfg.color_accent)  || 'var(--rgb-accent-color, 0,255,249)';
+    const rgbPrimary   = cfg.rgb_primary || _triplet(cfg.color_primary, 'var(--rgb-primary-color, 98,0,234)') || 'var(--rgb-primary-color, 98,0,234)';
+    const rgbAccent    = cfg.rgb_accent  || _triplet(cfg.color_accent, 'var(--rgb-accent-color, 0,255,249)')  || 'var(--rgb-accent-color, 0,255,249)';
     const cardBgColor  = cfg.card_bg     || 'rgba(10,6,30,0.82)';
     // Police du titre : bloc COPIE de neon-markdown-card telle quelle (chaine de
     // fallback purement locale, sans dependance a un chargement externe type Google
@@ -548,7 +568,7 @@ class NeonEntitiesCard extends HTMLElement {
         --nec-bl: var(--nec-uv);
         --nec-ctrl-w: ${cfg.ctrl_width}px;
         --nec-ctrl-justify: ${({ right: 'flex-end', left: 'flex-start' })[cfg.ctrl_align] || 'center'};
-        --nec-alert-rgb: ${_hexToTriplet(cfg.alert_color) || '255,46,74'};
+        --nec-alert-rgb: ${_triplet(cfg.alert_color, '255,46,74') || 'var(--rgb-error-color, 255,46,74)'};
         --nec-alert-period: ${cfg.alert_period}s;
         --nec-alert-glow: ${cfg.alert_glow};
         --nec-alert-bg: ${cfg.alert_bg};
@@ -761,7 +781,8 @@ class NeonEntitiesCard extends HTMLElement {
       }
       @keyframes nec-plasma { from { background-position: 0% 0; } to { background-position: 300% 0; } }
       @media (prefers-reduced-motion: reduce) { .tog.on { animation: none; } }
-      .tog.off { background: rgba(var(--nec-uv),0.10); border: 1px solid rgba(var(--nec-uv),0.45); }
+      /* Teinte de la ligne (style Volet) ou des icônes, éclaircie par le texte : reste lisible quand la couleur primaire du thème est sombre */
+      .tog.off { --off: color-mix(in srgb, var(--t, var(--nec-ico)) 65%, var(--primary-text-color, #E8E0FF)); background: color-mix(in srgb, var(--off) 10%, transparent); border: 1px solid color-mix(in srgb, var(--off) 65%, transparent); }
       .tog-thumb {
         position: absolute; top: 2px;
         width: 16px; height: 16px; border-radius: 50%;
@@ -772,9 +793,9 @@ class NeonEntitiesCard extends HTMLElement {
       .tog.on  .tog-thumb::after {
         content: '';
         position: absolute; inset: 5px; border-radius: 50%;
-        background: #fff; box-shadow: 0 0 6px #d9fffe; opacity: .9;
+        background: var(--primary-text-color, #fff); box-shadow: 0 0 6px var(--primary-text-color, #fff); opacity: .9;
       }
-      .tog.off .tog-thumb { left: 2px; background: transparent; border: 2px solid rgba(var(--nec-uv),0.65); }
+      .tog.off .tog-thumb { left: 2px; background: color-mix(in srgb, var(--off) 30%, transparent); border: 2px solid var(--off); }
       .tog.on  .tog-thumb { transform: translateX(0); }
       .tog.active { transform: scale(0.92); filter: brightness(1.25); }
 
@@ -798,8 +819,9 @@ class NeonEntitiesCard extends HTMLElement {
         letter-spacing: .8px; text-transform: uppercase;
         flex-shrink: 0; white-space: nowrap;
       }
-      .badge.active   { background: rgba(255,60,60,0.10); color: rgba(255,120,100,0.90); border: 1px solid rgba(255,60,60,0.28); }
+      .badge.active   { background: rgba(var(--rgb-error-color, 255,60,60),0.10); color: color-mix(in srgb, rgb(var(--rgb-error-color, 255,60,60)) 75%, var(--primary-text-color, #E8E0FF)); border: 1px solid rgba(var(--rgb-error-color, 255,60,60),0.28); }
       .badge.inactive { background: rgba(var(--nec-cy),0.07); color: rgba(var(--nec-cy),0.55);   border: 1px solid rgba(var(--nec-cy),0.20); }
+      .badge.dead     { background: transparent; color: color-mix(in srgb, var(--primary-text-color, #E8E0FF) 65%, transparent); border: 1px dashed color-mix(in srgb, var(--primary-text-color, #E8E0FF) 40%, transparent); }
 
       /* ── Cover ── */
       .cover-wrap { display: flex; align-items: center; gap: 7px; flex-shrink: 0; }
@@ -816,13 +838,15 @@ class NeonEntitiesCard extends HTMLElement {
         width: 34px; height: 34px; border-radius: 7px;
         display: flex; align-items: center; justify-content: center;
         border: 1px solid color-mix(in srgb, var(--nec-p) 55%, transparent);
-        background: color-mix(in srgb, var(--nec-p) 16%, transparent);
-        box-shadow: 0 0 5px color-mix(in srgb, var(--nec-p) 22%, transparent);
+        /* Verre sans backdrop-filter : coûteux sur iPad, et perdu après une navigation entre vues */
+        --glass: linear-gradient(145deg, color-mix(in srgb, var(--primary-text-color, #E8E0FF) 20%, transparent), transparent 55%);
+        background: var(--glass), color-mix(in srgb, color-mix(in srgb, var(--nec-p) 26%, var(--primary-background-color, #0a0518)) 60%, transparent);
+        box-shadow: inset 0 1px 0 color-mix(in srgb, var(--primary-text-color, #E8E0FF) 32%, transparent), 0 0 5px color-mix(in srgb, var(--nec-p) 22%, transparent);
         cursor: pointer; -webkit-tap-highlight-color: transparent;
         transition: background .15s, box-shadow .15s;
       }
-      .cbtn:hover  { background: color-mix(in srgb, var(--nec-p) 32%, transparent); box-shadow: 0 0 10px color-mix(in srgb, var(--nec-p) 45%, transparent); }
-      .cbtn:active { background: color-mix(in srgb, var(--nec-p) 45%, transparent); }
+      .cbtn:hover  { background: var(--glass), color-mix(in srgb, var(--nec-p) 48%, var(--primary-background-color, #0a0518)); box-shadow: inset 0 1px 0 color-mix(in srgb, var(--primary-text-color, #E8E0FF) 32%, transparent), 0 0 10px color-mix(in srgb, var(--nec-p) 45%, transparent); }
+      .cbtn:active { background: color-mix(in srgb, var(--nec-p) 65%, var(--primary-background-color, #0a0518)); }
       .cbtn svg { width: 16px; height: 16px; stroke: var(--nec-a); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--nec-a) 70%, transparent)); }
 
       /* ── Sensor value ── */
@@ -866,12 +890,12 @@ class NeonEntitiesCard extends HTMLElement {
         box-shadow: 0 0 10px rgba(var(--nec-cy),0.22);
       }
       .badge.active {
-        text-shadow: 0 0 8px rgba(255,80,60,0.9), 0 0 16px rgba(255,40,40,0.4);
-        box-shadow: 0 0 12px rgba(255,60,60,0.32);
+        text-shadow: 0 0 8px rgba(var(--rgb-error-color, 255,60,60),0.9), 0 0 16px rgba(var(--rgb-error-color, 255,60,60),0.4);
+        box-shadow: 0 0 12px rgba(var(--rgb-error-color, 255,60,60),0.32);
       }
       /* statut : état texte cover (secondary_info: state) */
       .state-label {
-        color: #bfeeff;
+        color: color-mix(in srgb, var(--nec-p) 25%, var(--primary-text-color, #E8E0FF));
         text-shadow: 0 0 8px color-mix(in srgb, var(--nec-p) 70%, transparent),
                      0 0 16px color-mix(in srgb, var(--nec-a) 30%, transparent);
       }
@@ -893,7 +917,7 @@ class NeonEntitiesCard extends HTMLElement {
         min-width: 36px; text-align: center; letter-spacing: 0.8px;
       }
       .num-val.def  { color: var(--primary-text-color); opacity: 0.85; }
-      .num-val.temp { color: rgba(255,180,80,0.85); }
+      .num-val.temp { color: var(--warning-color, #FFB450); }
       .nbtn {
         width: 20px; height: 20px; border-radius: 4px;
         display: flex; align-items: center; justify-content: center;
@@ -975,15 +999,78 @@ class NeonEntitiesCard extends HTMLElement {
       }
       @keyframes nec-row-in { from { opacity: 0; transform: translateX(calc(-1 * var(--nec-enter-dx, 10px))); } }
       @media (prefers-reduced-motion: reduce) { .entities-list.enter > * { animation: none; } }
+      ${cfg.row_style === 'shutter' ? this._cssShutter(cfg) : ''}
+    `;
+  }
+
+  // row_style: shutter. --t = teinte de la ligne : icône au repos, sinon couleur de l'état.
+  // Placé en fin de feuille : à spécificité égale, ces règles l'emportent.
+  _cssShutter(cfg) {
+    return `
+      .row { --t: var(--nec-ico); isolation: isolate; min-height: 54px; box-sizing: border-box; padding: 8px 14px; }
+      .row[data-tone=open] { --t: var(--warning-color, #FFB800); }
+      .row[data-tone=on]   { --t: var(--success-color, #00FFAA); }
+      .row[data-tone=off]  { --t: color-mix(in srgb, var(--nec-p) 50%, var(--primary-text-color)); }
+      .row[data-tone=dead] { --t: color-mix(in srgb, var(--primary-text-color) 58%, transparent); }
+      .row.alert           { --t: rgb(var(--nec-alert-rgb)); }
+      .sect-div, .state-label, .pos-pct, .pos-bar { display: none; }
+      .status-slot:has(.badge), .row[data-domain=binary_sensor] .ctrl { display: none; }
+      .row[data-domain=cover] .ctrl { max-width: none; }
+
+      .meta-name { font-size: clamp(11.5px, 3.2cqi, 13px); line-height: 1.25; letter-spacing: .4px; }
+      .sub {
+        font-size: 10.5px; font-weight: 700; letter-spacing: .4px; line-height: 1.3; margin-top: 3px;
+        color: color-mix(in srgb, var(--primary-text-color) 70%, transparent);
+      }
+      .sub span { white-space: nowrap; }
+      .sub .sub-sep { white-space: normal; }
+      .sub .sub-sep[hidden] { display: none; }
+      .sub i { font-style: normal; }
+      .sub b, .sub .strong { color: var(--t); font-weight: 700; ${cfg.value_glow ? 'text-shadow: 0 0 8px color-mix(in srgb, var(--t) 60%, transparent);' : ''} }
+
+      .row .ico { width: 32px; height: 32px; }
+      .row.on .ico { background: color-mix(in srgb, var(--t) 16%, transparent); border-color: color-mix(in srgb, var(--t) 45%, transparent); }
+      .row .ico ha-icon { --mdc-icon-size: 17px; }
+      .row.on .ico ha-icon { color: var(--t); filter: drop-shadow(0 0 5px color-mix(in srgb, var(--t) 65%, transparent)); }
+
+      .row.on { border-left: 0; }
+      .row.on:not(.alert)::before { background: var(--t); box-shadow: 0 0 10px var(--t); border: 0; animation: none; }
+      /* pulse_active : seul ce qui est ouvert pulse */
+      ${cfg.pulse_active ? `
+      .row.on[data-tone=open]:not(.alert)::before { animation: nec-edge-open 2.6s ease-in-out infinite; }
+      @keyframes nec-edge-open { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+      :host(.low-power) .row.on[data-tone=open]:not(.alert)::before { animation: none; }
+      @media (prefers-reduced-motion: reduce) { .row.on[data-tone=open]:not(.alert)::before { animation: none; } }` : ''}
+
+      .fx {
+        position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+        background: radial-gradient(ellipse 46% 130% at 100% 50%, color-mix(in srgb, var(--t) 30%, transparent), transparent);
+      }
+      .row[data-tone=off] .fx { opacity: .35; }
+      .row[data-domain=cover] .fx { background: linear-gradient(0deg, color-mix(in srgb, var(--t) 34%, transparent), color-mix(in srgb, var(--t) 5%, transparent) 85%); }
+      .slats {
+        position: absolute; inset: 0;
+        transform: translateY(calc(var(--pos, 1) * -100%));
+        transition: transform .4s linear;
+        background: repeating-linear-gradient(180deg,
+          color-mix(in srgb, var(--nec-p) 34%, var(--primary-background-color, #0a0518)) 0 1px,
+          color-mix(in srgb, var(--nec-p) 16%, var(--primary-background-color, #0a0518)) 1px 6px,
+          var(--primary-background-color, #05020f) 6px 8px);
+      }
+      /* Barre basse du volet : pleine aux butées, estompée au milieu de la ligne pour ne pas rayer le texte */
+      .slats::after {
+        content: ''; position: absolute; inset: auto 0 0; height: 2px;
+        --k: calc(16% + 84% * clamp(0, (max(var(--pos, 1), 1 - var(--pos, 1)) - .9) * 10, 1));
+        --m: color-mix(in srgb, var(--t) var(--k), transparent);
+        background: linear-gradient(90deg, var(--t) 0 10px, var(--m) 46px calc(100% - 12px), var(--t));
+      }
+      @media (prefers-reduced-motion: reduce) { .slats { transition: none; } }
     `;
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
 
   _build() {
-    // FIX #4 : nettoie les timers en cours avant rebuild
-    this._impulseTimers.forEach(t => clearTimeout(t));
-    this._impulseTimers.clear();
     // Annule tous les listeners précédents avant rebuild
     if (this._ac) { this._ac.abort(); this._ac = null; }
     this._ac = new AbortController();
@@ -1037,6 +1124,7 @@ class NeonEntitiesCard extends HTMLElement {
     if (!list) return;
     list.innerHTML = '';
 
+    const shutter = this._config.row_style === 'shutter';
     let k = 0;   // rang dans la cascade d'entrée (lignes + séparateurs)
     (this._config.entities || []).forEach((item, i) => {
       if (item.type === 'divider') {
@@ -1077,10 +1165,13 @@ class NeonEntitiesCard extends HTMLElement {
           <div class="meta-label">${_necEsc(label)}</div>
           <div class="meta-name">${_necEsc(name)}</div>
           ${item.secondary_info === 'state' ? `<div class="state-label"></div>` : ''}
+          ${shutter ? '<div class="sub"><span class="sub-main"><b></b><i></i></span><span class="sub-sep" hidden> · </span><span class="sub-stat clickable"></span></div>' : ''}
         </div>
         ${statusSlot}
         <div class="ctrl"></div>
+        ${shutter ? `<div class="fx">${domain === 'cover' ? '<div class="slats"></div>' : ''}</div>` : ''}
       `;
+      if (shutter) row.querySelector('.sub-stat').addEventListener('click', e => { e.stopPropagation(); this._moreInfo(item.status_entity); }, { signal: sig });
 
       if (item.status_entity) {
         const sv = row.querySelector('.status-val');
@@ -1136,13 +1227,13 @@ class NeonEntitiesCard extends HTMLElement {
             tog.classList.remove('off');
             tog.classList.add('on', 'active');
             this._call(svcDomain, 'turn_on', { entity_id: item.entity });
-            const t = setTimeout(() => {
-              this._hass.callService(svcDomain, 'turn_off', { entity_id: item.entity });
+            // Jamais annulé (déconnexion, rebuild) : sans ce turn_off, le relais resterait fermé.
+            setTimeout(() => {
+              Promise.resolve(this._hass.callService(svcDomain, 'turn_off', { entity_id: item.entity }))
+                .catch(e => { this._haptic('failure'); throw e; });
               tog.classList.remove('on', 'active');
               tog.classList.add('off');
-              this._impulseTimers.delete(t);
             }, delay);
-            this._impulseTimers.add(t);
           } else {
             tog.classList.add('active');
             this._call(svcDomain, st.state === 'on' ? 'turn_off' : 'turn_on', { entity_id: item.entity });
@@ -1234,12 +1325,10 @@ class NeonEntitiesCard extends HTMLElement {
           tog.classList.remove('off');
           tog.classList.add('on', 'active');
           this._call('button', 'press', { entity_id: item.entity });
-          const t = setTimeout(() => {
+          setTimeout(() => {
             tog.classList.remove('on', 'active');
             tog.classList.add('off');
-            this._impulseTimers.delete(t);
           }, delay);
-          this._impulseTimers.add(t);
         }, opts);
         ctrl.appendChild(tog);
         break;
@@ -1302,9 +1391,7 @@ class NeonEntitiesCard extends HTMLElement {
           if (sdom === 'binary_sensor') {
             const sb = slot.querySelector('.badge');
             if (sb) {
-              const son = sst.state === 'on';
-              sb.className = 'badge clickable ' + (son ? 'active' : 'inactive');
-              sb.textContent = binaryLabel(sst.attributes.device_class || '', son);
+              this._setBadge(sb, sst);
             }
           } else {
             const sv = slot.querySelector('.status-val');
@@ -1360,7 +1447,81 @@ class NeonEntitiesCard extends HTMLElement {
       }
 
       this._updateControl(row, domain, st, item);
+      if (this._config.row_style === 'shutter') this._updateShutter(row, domain, st, item);
     });
+  }
+
+  // row_style: shutter — ligne d'état en clair, teinte (data-tone) et position des lames (--pos).
+  _updateShutter(row, domain, st, item) {
+    const cap  = t => t ? t[0].toUpperCase() + t.slice(1).toLowerCase() : '';
+    const gone = s => s === 'unavailable' || s === 'unknown';
+    const sst  = item.status_entity?.startsWith('binary_sensor.') ? this._hass.states[item.status_entity] : null;
+    const sdc  = sst?.attributes.device_class || '';
+    const sOn  = sst?.state === 'on';
+    let tone = sst && sOn && OPENING_DC.has(sdc) ? 'open' : '';
+    let strong = '', plain = '', stat = '', statStrong = false;
+
+    // [sujet au féminin ?, sujet] : « fenêtre ouverte », « contact fermé »
+    if (sst) {
+      const [fem, noun] = { window: [1, 'fenêtre'], door: [1, 'porte'], garage_door: [1, 'porte'], opening: [0, 'contact'] }[sdc] || [];
+      stat = gone(sst.state) ? (noun ? _t(noun) + ' ' : '') + _t('indisponible')
+           : noun ? _t(noun) + ' ' + _t((sOn ? 'ouvert' : 'fermé') + (fem ? 'e' : ''))
+           : binaryLabel(sdc, sOn).toLowerCase();
+      statStrong = sOn || gone(sst.state);
+    }
+
+    if (st.state === 'unavailable') {
+      tone = tone || 'dead';
+      plain = _t('Indisponible');
+    } else switch (domain) {
+      case 'cover': {
+        const raw = parseFloat(st.attributes.current_position);
+        const pos = Number.isFinite(raw) ? Math.min(100, Math.max(0, raw)) : { open: 100, closed: 0 }[st.state];
+        // position inconnue pendant un mouvement : les lames gardent la dernière connue
+        if (pos !== undefined) row.style.setProperty('--pos', pos / 100);
+        const [fem, noun] = { garage: [1, 'Porte'], door: [1, 'Porte'], window: [1, 'Fenêtre'], gate: [0, 'Portail'],
+          curtain: [0, 'Rideau'], awning: [0, 'Store'], blind: [0, 'Store'], shade: [0, 'Store'] }[st.attributes.device_class] || [0, 'Volet'];
+        const pct = Number.isFinite(raw) ? Math.round(pos) + '\u202F%' : '';
+        if (st.state === 'opening' || st.state === 'closing') { strong = _t(st.state === 'opening' ? 'Ouverture' : 'Fermeture'); plain = pct; }
+        else plain = _t(noun) + ' ' + (pos === 0 ? _t('fermé' + (fem ? 'e' : '')) : pct || (pos === 100 ? _t('ouvert' + (fem ? 'e' : '')) : _t('inconnu')));
+        break;
+      }
+      case 'switch': case 'input_boolean': case 'automation': case 'light': {
+        const on = st.state === 'on';
+        if (sst) {        // l'interrupteur commande, le capteur associé dit l'état
+          if (gone(sst.state)) { tone = 'dead'; plain = _t('Indisponible'); }
+          else strong = cap(binaryLabel(sdc, sOn));
+          stat = '';
+          break;
+        }
+        if (gone(st.state)) { tone = 'dead'; plain = _t('Inconnu'); break; }
+        tone = on ? 'on' : 'off';
+        if (on) strong = _t(domain === 'light' ? 'Allumé' : 'Activé'); else plain = _t(domain === 'light' ? 'Éteint' : 'Arrêté');
+        if (on && domain === 'light' && st.attributes.brightness) plain = Math.round(st.attributes.brightness / 2.55) + '\u202F%';
+        break;
+      }
+      case 'binary_sensor': {
+        const on = st.state === 'on', dc = st.attributes.device_class || '';
+        if (gone(st.state)) { tone = 'dead'; plain = _t('Inconnu'); break; }
+        if (on) tone = OPENING_DC.has(dc) ? 'open' : 'on';
+        strong = cap(binaryLabel(dc, on));
+        break;
+      }
+      case 'climate': plain = st.state === 'off' ? _t('Arrêté') : cap(stateLabel(st.state)); break;
+      case 'button': break;
+      default:
+        if (row.classList.contains('alert')) strong = _t(st.attributes.device_class === 'battery' ? 'Pile faible' : 'Alerte');
+        else if (!this._config.show_label) plain = cap(item.label || this._domainLabel(domain));
+    }
+
+    const set = (sel, t) => { const el = row.querySelector(sel); if (el.textContent !== t) el.textContent = t; };
+    const both = !!stat && !!(strong || plain);
+    set('.sub-main b', strong);
+    set('.sub-main i', (strong && plain ? ' ' : '') + plain);
+    set('.sub-stat', both ? stat : '');
+    row.querySelector('.sub-sep').hidden = !both;
+    row.querySelector('.sub-stat').classList.toggle('strong', statStrong);
+    if (row.dataset.tone !== tone) row.dataset.tone = tone;
   }
 
   // Ligne en ALERTE. Auto : binary_sensor 'on' d'un device_class de danger
@@ -1394,6 +1555,13 @@ class NeonEntitiesCard extends HTMLElement {
     }
   }
 
+  // Un capteur sans état connu n'est ni ouvert ni fermé : badge neutre
+  _setBadge(b, st) {
+    const on = st.state === 'on', dead = st.state === 'unavailable' || st.state === 'unknown';
+    b.className   = 'badge clickable ' + (dead ? 'dead' : on ? 'active' : 'inactive');
+    b.textContent = dead ? stateLabel(st.state) : binaryLabel(st.attributes.device_class || '', on);
+  }
+
   _updateControl(row, domain, st, item) {
     switch (domain) {
       case 'switch':
@@ -1411,9 +1579,7 @@ class NeonEntitiesCard extends HTMLElement {
       case 'binary_sensor': {
         const b = row.querySelector('.ctrl .badge');
         if (!b) return;
-        const on = st.state === 'on';
-        b.className   = 'badge ' + (on ? 'active' : 'inactive');
-        b.textContent = binaryLabel(st.attributes.device_class || '', on);
+        this._setBadge(b, st);
         const ml = row.querySelector('.meta-label');
         if (ml && !this._config.entities[parseInt(row.dataset.index)]?.label) {
           const dcMap = {
@@ -1608,8 +1774,6 @@ class NeonEntitiesCard extends HTMLElement {
   disconnectedCallback() {
     this._pend.forEach((p, id) => { if (!p.sent) this._flushStep(id); });  // envoyer, pas perdre
     this._pend.clear();
-    this._impulseTimers.forEach(t => clearTimeout(t));
-    this._impulseTimers.clear();
     // Listeners GARDES : tous poses sur des elements internes (aucun sur window/document),
     // donc sans fuite. Cycle de vie COPIE de neon-watering-card : l'ancien rebuild
     // complet au (re)branchement recreait le ha-card, card-mod devait s'y raccrocher ->
@@ -1982,6 +2146,7 @@ class NeonEntitiesCardEditor extends HTMLElement {
     });
 
     this._group('Affichage', false, () => {
+      this._select('row_style', 'Style des lignes', [['shutter', 'Volet : lames et état en clair']], 'Classique (défaut)');
       this._toggle('show_label', "Afficher le type d'entité");
       this._group('Colonne de droite', false, () => {
         this._select('ctrl_align', 'Alignement', [['right', 'Droite'], ['left', 'Gauche']], 'Centre (défaut)');
@@ -1992,7 +2157,7 @@ class NeonEntitiesCardEditor extends HTMLElement {
     this._group('Seuils et alertes', false, () => {
       this._toggle('alerts', 'Activer (fumée, fuite, gaz, problème, batterie)', true);
       this._text('battery_threshold', 'Seuil batterie faible (%)', '20');
-      this._color('alert_color', "Couleur d'alerte", '#FF2E4A', 'ex: #FF2E4A (hex requis)');
+      this._color('alert_color', "Couleur d'alerte", 'rgb(var(--rgb-error-color, 255,46,74))', 'ex: #FF2E4A / var(--error-color)');
       this._text('alert_period', 'Période du pulse (s)', '2.8');
       this._text('alert_glow', 'Intensité du halo', '1');
       this._text('alert_bg', 'Teinte du fond de ligne (0 à 0.3)', '0.08');
@@ -2266,10 +2431,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.20.10 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.21.6 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.20.10 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.21.6 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );
