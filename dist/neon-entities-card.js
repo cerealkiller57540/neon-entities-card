@@ -14,7 +14,7 @@
  * Colonne de droite alignée (ctrl_width / ctrl_align) ; mode alerte : ligne rouge pulsée
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
- * @version 1.21.7
+ * @version 1.21.8
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -357,6 +357,7 @@ class NeonEntitiesCard extends HTMLElement {
       rgb_primary:    config.rgb_primary    || null,
       rgb_accent:     config.rgb_accent     || null,
       card_bg:        config.card_bg        || null,
+      bg_blur:        config.bg_blur        ?? '',
       name_color:     config.name_color     || null,
       value_color:    config.value_color    || null,
       icon_color:     config.icon_color     || null,
@@ -2482,10 +2483,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.21.7 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.21.8 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.21.7 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.21.8 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );
