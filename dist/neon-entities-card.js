@@ -15,7 +15,7 @@
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
  * Climate : consigne teintée selon l'activité, jauge température de la pièce / consigne
- * @version 1.22.1
+ * @version 1.22.2
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -990,7 +990,7 @@ class NeonEntitiesCard extends HTMLElement {
       .num-val.temp.deg::after { content: '°'; font-size: .58em; opacity: .8; margin-left: 1px; vertical-align: .35em; }
       .num-val.temp.range { font-size: 14px; line-height: 19px; }
       .row[data-m=off] .num-val.temp, .row[data-m=dead] .num-val.temp { text-shadow: none; }
-      .row[data-m=dead] .cbtn { opacity: .35; pointer-events: none; }
+      .row[data-m=dead] .cbtn, .row.nostep .clim .cbtn { opacity: .35; pointer-events: none; }
       .gauge { position: relative; height: 5px; margin: 0 3px; border-radius: 3px; background: color-mix(in srgb, var(--primary-text-color) 14%, transparent); }
       .gauge > * { position: absolute; transition: left .3s, width .3s; }
       .gauge > [hidden] { display: none; }
@@ -1760,6 +1760,7 @@ class NeonEntitiesCard extends HTMLElement {
     const step = parseFloat(at.target_temp_step) || 1;
     const show = m !== 'dead' && target !== null && (held || st.state !== 'off');
     if (row.dataset.m !== m) row.dataset.m = m;
+    row.classList.toggle('nostep', target === null);
     const rg = climRange(at), dec = step % 1 ? String(step).split('.')[1].length : 0;
     v.classList.toggle('deg', show);
     v.classList.toggle('range', show && !!rg);
@@ -1853,14 +1854,14 @@ class NeonEntitiesCard extends HTMLElement {
     const dom  = entityId.split('.')[0];
     const clim = dom === 'climate';
     const at   = st.attributes;
-    const cur  = clim ? parseFloat(at.temperature ?? at.target_temp_low ?? 20) : parseFloat(st.state);
+    const cur  = clim ? parseFloat(at.temperature ?? at.target_temp_low) : parseFloat(st.state);
     const step = parseFloat(clim ? at.target_temp_step : at.step) || 1;
     const min  = parseFloat(clim ? (at.min_temp ?? 7)  : (at.min ?? -Infinity));
     const max  = parseFloat(clim ? (at.max_temp ?? 35) : (at.max ??  Infinity));
     const dec  = (step % 1 !== 0) ? String(step).split('.')[1].length : 0;
     const p    = this._pend.get(entityId);
     const base = (p && Date.now() < p.until) ? p.val : cur;
-    if (isNaN(base)) return;
+    if (isNaN(base)) return;   // consigne inconnue : rien à décaler, ne pas en inventer une
     const rg   = clim ? climRange(at) : null;   // les deux bornes glissent ensemble, l'écart est gardé
     const val  = parseFloat(Math.min(max - (rg ? rg.gap : 0), Math.max(min, base + dir * step)).toFixed(dec));
     if (p) clearTimeout(p.timer);
@@ -2564,10 +2565,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.22.1 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.22.2 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.22.1 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.22.2 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );
