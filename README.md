@@ -22,6 +22,7 @@ A drop-in replacement for the built-in entities card. Each row picks its control
 ## ✨ Features
 
 - **One control per domain**: `switch`, `light`, `input_boolean` (toggle), `cover` (buttons and position bar), `climate`, `number`, `input_number` (steppers), `binary_sensor` (state badge by device class: door, window, garage door, moisture…), `sensor` (value with unit).
+- **Thermostats at a glance**: − / + buttons, the target tinted by the current mode, and a small gauge comparing the room with the target. With a heat/cool range, both limits are shown and move together.
 - **Alerts**: a row turns red and pulses when a smoke, leak, gas, CO, problem, heat or cold sensor is `on`, or when a battery sensor drops below `battery_threshold`. Add your own rule per row with `alert_state`, `alert_below` or `alert_above`, or switch it off with `alert: false`.
 - **`status_entity`**: show a second entity on the same row, for example the contact sensor next to the gate switch that opens it.
 - **`tap_action: impulse`**: for momentary relays (gates, garage openers), the toggle turns on and back off after `impulse_duration` ms.

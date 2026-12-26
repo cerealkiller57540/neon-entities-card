@@ -14,7 +14,8 @@
  * Colonne de droite alignée (ctrl_width / ctrl_align) ; mode alerte : ligne rouge pulsée
  *   (fumée, fuite, problème, batterie faible, ou alert_state / alert_below / alert_above)
  * Entrée en cascade des lignes au chargement, étalée selon le nombre de lignes
- * @version 1.21.8
+ * Climate : consigne teintée selon l'activité, jauge température de la pièce / consigne
+ * @version 1.22.1
  */
 
 console.log('neon-entities-card.js loaded!');
@@ -31,7 +32,6 @@ if (!document.getElementById('neon-font-orbitron')) {
 // ─── Device Detection ────────────────────────────────────────────────────────
 const ENT_IS_IPAD    = /iPad/.test(navigator.userAgent) ||
   (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const ENT_IS_ANDROID = /Android/.test(navigator.userAgent);
 // inclut l'app HA Companion (userAgent ≠ Safari) + low CPU. Coût des anims × nb d'entités.
 const ENT_IS_LOW_POWER = ENT_IS_IPAD || navigator.hardwareConcurrency <= 4
   || /iPhone|iPad|iPod|Android|Mobile|HomeAssistant/i.test(navigator.userAgent);
@@ -42,6 +42,7 @@ const SVG = {
   up:   `<svg viewBox="0 0 24 24" fill="none" stroke-width="2.2"><polyline points="18 15 12 9 6 15"/></svg>`,
   stop: `<svg viewBox="0 0 24 24" fill="none" stroke-width="2.2"><line x1="5" y1="12" x2="19" y2="12"/></svg>`,
   down: `<svg viewBox="0 0 24 24" fill="none" stroke-width="2.2"><polyline points="6 9 12 15 18 9"/></svg>`,
+  plus: `<svg viewBox="0 0 24 24" fill="none" stroke-width="2.4"><path d="M5 12h14M12 5v14"/></svg>`,
 };
 
 const DOMAIN_ICONS = {
@@ -56,6 +57,7 @@ const DOMAIN_ICONS = {
   input_number: 'mdi:numeric',
   climate:      'mdi:thermostat',
   lock:         'mdi:lock',
+  button:       'mdi:gesture-tap-button',
   fan:          'mdi:fan',
   media_player: 'mdi:speaker',
 };
@@ -97,6 +99,8 @@ const _EN = {
  "Porte": "Door", "Fenêtre": "Window", "Portail": "Gate", "Rideau": "Curtain", "Store": "Blind", "Volet": "Shutter",
  "Ouverture": "Opening", "Fermeture": "Closing",
  "Allumé": "On", "Éteint": "Off", "Activé": "On", "Arrêté": "Off",
+ "À l'arrêt": "Off", "Au repos": "Idle", "Chauffe": "Heating", "Refroidit": "Cooling", "Sèche": "Drying", "Ventile": "Fan", "Dégivre": "Defrosting",
+ "Mode chaud": "Heat mode", "Mode froid": "Cool mode", "pièce": "room",
  "Pile faible": "Low battery", "Alerte": "Alert",
  "défaut : texte du thème — ex rgb(var(--rgb-lavande))": "default: theme text — e.g. rgb(var(--rgb-lavande))",
   'Affichage': 'Display',
@@ -307,6 +311,25 @@ function binaryLabel(deviceClass, on) {
   return _t(map[deviceClass] ?? (on ? 'ACTIF' : 'INACTIF'));
 }
 
+// Nombre à décimales fixes, écrit dans la langue de l'interface
+function _dec(n, d) {
+  return n.toLocaleString(_lang, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+}
+
+// Teinte d'un climate. hvac_action dit ce que l'appareil fait ; sans elle, seul le mode est connu.
+function climMode(st) {
+  if (st.state === 'unavailable' || st.state === 'unknown') return 'dead';
+  if (st.state === 'off') return 'off';
+  const s = st.attributes.hvac_action || st.state;
+  return { heating: 'heat', preheating: 'heat', heat: 'heat', cooling: 'cool', cool: 'cool', idle: 'off', off: 'off' }[s] || '';
+}
+
+// Réglage par plage (heat_cool) : deux bornes et aucune consigne unique. null sinon.
+function climRange(at) {
+  const low = _num(at.target_temp_low, null), high = _num(at.target_temp_high, null);
+  return _num(at.temperature, null) === null && low !== null && high !== null ? { gap: high - low } : null;
+}
+
 function stateLabel(state) {
   const m = {
     open:'OUVERT', closed:'FERMÉ', opening:'OUVERTURE...', closing:'FERMETURE...',
@@ -453,9 +476,6 @@ class NeonEntitiesCard extends HTMLElement {
     const hdrTitleSize = (hdr.title_size != null && /^\d*\.?\d+$/.test(String(hdr.title_size).trim()))
       ? `${parseFloat(hdr.title_size)}px` : hdr.title_size;
     const nameColorOn  = cfg.name_color  || 'var(--primary-text-color)';
-    const nameColorOff = cfg.name_color
-      ? `color-mix(in srgb, ${cfg.name_color}, transparent 70%)`
-      : 'rgba(var(--rgb-primary-text-color, 232,224,255),0.30)';
     const valueColor   = cfg.value_color || 'rgba(var(--nec-cy), 0.75)';
     const iconColor    = cfg.icon_color  || colorPrimary;
     // Triplets RGB alimentant les ~40 rgba() de la card (fonds, bordures, boutons,
@@ -483,11 +503,11 @@ class NeonEntitiesCard extends HTMLElement {
       return `text-shadow:0 0 ${Math.round(sz * 0.2)}px #fff,0 0 ${Math.round(sz * 0.4)}px ${color},0 0 ${Math.round(sz * 0.8)}px ${color},0 0 ${sz}px ${color};`;
     };
     const hdrGlowColor = hdr.glow_color || 'var(--primary-color, #00E8FF)';
-    const hdrGlowSize  = parseFloat(hdr.glow_size) || 12;
+    const hdrGlowSize  = Math.max(0, _num(hdr.glow_size, 12));   // 0 = aucun halo
     // nmc : text_shadow explicite PRIORITAIRE sur glow (pas de cumul)
     const hdrGlow = hdr.title_shadow
       ? `text-shadow: ${hdr.title_shadow};`
-      : hdr.glow
+      : hdr.glow && hdrGlowSize > 0
         ? _neonGlow(hdrGlowColor, hdrGlowSize)
         : '';
     const hdrGradFrom = hdr.gradient_from || 'var(--primary-color, #00E8FF)';
@@ -517,7 +537,7 @@ class NeonEntitiesCard extends HTMLElement {
     // Champ vide = glow du titre ; une valeur propre à l'icône l'emporte, même titre sans glow ; 0 = aucun.
     const iconGlow = (h, on, size, color, k = 'icon_glow_') => {
       const own = parseFloat(h[k + 'size']), s = own >= 0 ? own : size, own_c = h[k + 'color'], c = own_c || color;
-      if (own === 0) return 'none';
+      if (s === 0) return 'none';
       if (!(on || own > 0 || own_c)) return '';
       return [[.2, '#fff'], [.4, c], [.8, c], [1, c]].map(([f, v]) => `drop-shadow(0 0 ${f === 1 ? s : Math.round(s * f)}px ${v})`).join(' ');
     };
@@ -935,7 +955,6 @@ class NeonEntitiesCard extends HTMLElement {
         min-width: 36px; text-align: center; letter-spacing: 0.8px;
       }
       .num-val.def  { color: var(--primary-text-color); opacity: 0.85; }
-      .num-val.temp { color: var(--warning-color, #FFB450); }
       .nbtn {
         width: 20px; height: 20px; border-radius: 4px;
         display: flex; align-items: center; justify-content: center;
@@ -953,6 +972,31 @@ class NeonEntitiesCard extends HTMLElement {
       .nbtn::before { content: ''; position: absolute; inset: -8px -4px; }
       .nbtn:hover  { background: rgba(var(--nec-uv),0.22); box-shadow: 0 0 8px rgba(var(--nec-uv),0.30); }
       .nbtn:active { background: rgba(var(--nec-uv),0.36); }
+
+      /* ── Climate : --m = teinte de l'activité (data-m). Les bornes de la jauge sont celles de l'entité ── */
+      .row[data-domain=climate] { --m: var(--primary-text-color); }
+      .row[data-m=heat] { --m: var(--warning-color, #FFB800); }
+      .row[data-m=cool] { --m: var(--nec-a); }
+      .row[data-m=off], .row[data-m=dead] { --m: color-mix(in srgb, var(--primary-text-color) 60%, transparent); }
+      .row[data-domain=climate] .ctrl { max-width: none; }
+      .clim { display: flex; flex-direction: column; gap: 7px; flex-shrink: 0; }
+      .clim-set { display: flex; align-items: center; gap: 7px; }
+      .clim .cbtn { user-select: none; touch-action: manipulation; -webkit-touch-callout: none; }
+      .num-val.temp {
+        min-width: 62px; font-size: 19px; line-height: 1; letter-spacing: 0;
+        font-variant-numeric: tabular-nums; color: var(--m);
+        ${cfg.value_glow ? 'text-shadow: 0 0 10px color-mix(in srgb, var(--m) 55%, transparent);' : ''}
+      }
+      .num-val.temp.deg::after { content: '°'; font-size: .58em; opacity: .8; margin-left: 1px; vertical-align: .35em; }
+      .num-val.temp.range { font-size: 14px; line-height: 19px; }
+      .row[data-m=off] .num-val.temp, .row[data-m=dead] .num-val.temp { text-shadow: none; }
+      .row[data-m=dead] .cbtn { opacity: .35; pointer-events: none; }
+      .gauge { position: relative; height: 5px; margin: 0 3px; border-radius: 3px; background: color-mix(in srgb, var(--primary-text-color) 14%, transparent); }
+      .gauge > * { position: absolute; transition: left .3s, width .3s; }
+      .gauge > [hidden] { display: none; }
+      .g-gap  { top: 0; bottom: 0; border-radius: 3px; background: var(--m); box-shadow: 0 0 8px var(--m); }
+      .g-set  { top: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--m); transform: translateX(-50%); box-shadow: 0 0 8px var(--m); }
+      .g-room { top: -3px; width: 3px; height: 11px; border-radius: 2px; background: var(--primary-text-color); transform: translateX(-50%); box-shadow: 0 0 5px var(--primary-text-color); }
 
       /* ── Footer ── */
       .footer {
@@ -979,6 +1023,8 @@ class NeonEntitiesCard extends HTMLElement {
 
       /* ── Alerte : fumée, fuite, problème, batterie faible (cf _isAlert) ── */
       .row.alert { background: rgba(var(--nec-alert-rgb, 255,45,70), var(--nec-alert-bg, 0.08)); }
+      /* !important : les fonds de survol le portent et effaceraient celui de l'alerte. */
+      .row.alert:hover { background: rgba(var(--nec-alert-rgb, 255,45,70), calc(var(--nec-alert-bg, 0.08) + 0.05)) !important; }
       .row.alert::before, :host(.low-power) .row.alert::before {
         background: rgb(var(--nec-alert-rgb, 255,45,70));
         border-right-color: rgb(var(--nec-alert-rgb, 255,45,70));
@@ -1041,7 +1087,8 @@ class NeonEntitiesCard extends HTMLElement {
       ${hdr.title_shadow ? '' : ':host(.light) .hdr-title { text-shadow: none; }'}
       :host(.light) .badge.inactive, :host(.light) .state-label { color: ${ink('rgb(var(--nec-cy))', 40)}; }
       :host(.light) .badge.active { color: ${ink('rgb(var(--rgb-error-color, 255,60,60))', 65)}; }
-      :host(.light) .num-val.temp { color: ${ink('var(--warning-color, #FFB450)', 45)}; }
+      :host(.light) .num-val.temp { color: ${ink('var(--m)', 45)}; }
+      :host(.light) .gauge > * { box-shadow: none; }
       :host(.light) .nbtn { color: ${ink('rgb(var(--nec-uv))', 60)}; }
       :host(.light) .sub b, :host(.light) .sub .strong { color: ${ink('var(--t)', 50)}; }
       :host(.light) .footer-text { opacity: 0.6; }
@@ -1060,6 +1107,8 @@ class NeonEntitiesCard extends HTMLElement {
     return `
       .row { --t: var(--nec-ico); isolation: isolate; min-height: 54px; box-sizing: border-box; padding: 8px 14px; }
       .row[data-tone=open] { --t: var(--warning-color, #FFB800); }
+      .row[data-tone=heat] { --t: var(--warning-color, #FFB800); }
+      .row[data-tone=cool] { --t: var(--nec-a); }
       .row[data-tone=on]   { --t: var(--success-color, #00FFAA); }
       .row[data-tone=off]  { --t: color-mix(in srgb, var(--nec-p) 50%, var(--primary-text-color)); }
       .row[data-tone=dead] { --t: color-mix(in srgb, var(--primary-text-color) 58%, transparent); }
@@ -1222,7 +1271,7 @@ class NeonEntitiesCard extends HTMLElement {
         <div class="ctrl"></div>
         ${shutter ? `<div class="fx">${domain === 'cover' ? '<div class="slats"></div>' : ''}</div>` : ''}
       `;
-      if (shutter) row.querySelector('.sub-stat').addEventListener('click', e => { e.stopPropagation(); this._moreInfo(item.status_entity); }, { signal: sig });
+      if (shutter) row.querySelector('.sub-stat').addEventListener('click', e => { e.stopPropagation(); this._moreInfo(item.status_entity || item.entity); }, { signal: sig });
 
       if (item.status_entity) {
         const sv = row.querySelector('.status-val');
@@ -1349,14 +1398,17 @@ class NeonEntitiesCard extends HTMLElement {
 
       case 'climate': {
         const wrap = document.createElement('div');
-        wrap.className = 'num-wrap';
+        wrap.className = 'clim';
         wrap.innerHTML = `
-          <div class="nbtn nbtn-dec">−</div>
-          <span class="num-val temp clickable">—</span>
-          <div class="nbtn nbtn-inc">+</div>
+          <div class="clim-set">
+            <div class="cbtn clim-dec">${SVG.stop}</div>
+            <span class="num-val temp clickable">—</span>
+            <div class="cbtn clim-inc">${SVG.plus}</div>
+          </div>
+          <div class="gauge"><i class="g-gap" hidden></i><i class="g-set" hidden></i><i class="g-room" hidden></i></div>
         `;
-        this._bindStep(wrap.querySelector('.nbtn-dec'), item.entity, -1, sig);
-        this._bindStep(wrap.querySelector('.nbtn-inc'), item.entity, +1, sig);
+        this._bindStep(wrap.querySelector('.clim-dec'), item.entity, -1, sig);
+        this._bindStep(wrap.querySelector('.clim-inc'), item.entity, +1, sig);
         wrap.querySelector('.num-val').addEventListener('click', e => { e.stopPropagation(); this._moreInfo(item.entity); }, opts);
         ctrl.appendChild(wrap);
         break;
@@ -1558,7 +1610,17 @@ class NeonEntitiesCard extends HTMLElement {
         strong = cap(binaryLabel(dc, on));
         break;
       }
-      case 'climate': plain = st.state === 'off' ? _t('Arrêté') : cap(stateLabel(st.state)); break;
+      case 'climate': {
+        const m = climMode(st), act = st.attributes.hvac_action, room = _num(st.attributes.current_temperature, null);
+        if (gone(st.state)) { tone = tone || 'dead'; plain = _t('Inconnu'); break; }
+        tone = tone || m;
+        const txt = st.state === 'off' ? _t("À l'arrêt")
+          : act ? _t({ heating: 'Chauffe', preheating: 'Chauffe', cooling: 'Refroidit', idle: 'Au repos', off: "À l'arrêt", drying: 'Sèche', fan: 'Ventile', defrosting: 'Dégivre' }[act]) || cap(stateLabel(act))
+          : _t({ heat: 'Mode chaud', cool: 'Mode froid' }[st.state]) || cap(stateLabel(st.state));
+        if (m === 'heat' || m === 'cool') strong = txt; else plain = txt;
+        if (!sst && room !== null) stat = _t('pièce') + ' ' + _dec(room, room % 1 ? 1 : 0) + '°';
+        break;
+      }
       case 'button': break;
       default:
         if (row.classList.contains('alert')) strong = _t(st.attributes.device_class === 'battery' ? 'Pile faible' : 'Alerte');
@@ -1593,17 +1655,6 @@ class NeonEntitiesCard extends HTMLElement {
     if (domain === 'binary_sensor') return s === 'on' && ALERT_BINARY_DC.has(dc);
     if (domain === 'sensor' && dc === 'battery') return !isNaN(n) && n <= this._config.battery_threshold;
     return false;
-  }
-
-  _isOn(domain, st) {
-    switch (domain) {
-      case 'cover':   return st.state !== 'unavailable';
-      case 'sensor':  return st.state !== 'unavailable' && st.state !== 'unknown';
-      case 'number':
-      case 'input_number':
-      case 'climate': return st.state !== 'unavailable' && st.state !== 'unknown';
-      default:        return st.state === 'on';
-    }
   }
 
   // Un capteur sans état connu n'est ni ouvert ni fermé : badge neutre
@@ -1652,7 +1703,8 @@ class NeonEntitiesCard extends HTMLElement {
         const pos = st.attributes.current_position ?? null;
         const lit = pos !== null ? Math.round(pos / 100 * segs.length) : 0;
         segs.forEach((sg, k) => sg.classList.toggle('lit', k < lit));
-        pct.textContent = pos !== null ? pos + '%' : stateLabel(st.state).substring(0, 6);
+        pct.textContent = pos !== null ? pos + '%' : stateLabel(st.state).replace('...', '');
+        row.querySelector('.pos-bar').style.display = pos !== null ? '' : 'none';   // sans position, la barre resterait vide
         break;
       }
       case 'sensor': {
@@ -1680,12 +1732,9 @@ class NeonEntitiesCard extends HTMLElement {
       case 'climate': {
         const v = row.querySelector('.num-val');
         if (!v) return;
-        const setpt = st.attributes.temperature ?? st.attributes.target_temp_low;
-        if (this._pendHold(row.dataset.entity, parseFloat(setpt))) break;
-        const unit  = st.attributes.temperature_unit || '°';
-        const step  = parseFloat(st.attributes.target_temp_step) || 1;
-        const dec   = (step % 1 !== 0) ? String(step).split('.')[1].length : 0;
-        this._setVal(v, setpt != null ? parseFloat(setpt).toFixed(dec) + unit : '—');
+        const setpt = _num(st.attributes.temperature ?? st.attributes.target_temp_low, null);
+        const held  = this._pendHold(row.dataset.entity, setpt);
+        this._drawClimate(row, st, held ? this._pend.get(row.dataset.entity).val : setpt, held);
         break;
       }
       case 'button': {
@@ -1702,6 +1751,31 @@ class NeonEntitiesCard extends HTMLElement {
         break;
       }
     }
+  }
+
+  // Consigne et jauge. `held` : consigne en cours de réglage, montrée même à l'arrêt.
+  // Réglage par plage : `target` = borne basse, et la jauge remplit la plage au lieu de l'écart à la pièce.
+  _drawClimate(row, st, target, held) {
+    const at = st.attributes, m = climMode(st), v = row.querySelector('.num-val');
+    const step = parseFloat(at.target_temp_step) || 1;
+    const show = m !== 'dead' && target !== null && (held || st.state !== 'off');
+    if (row.dataset.m !== m) row.dataset.m = m;
+    const rg = climRange(at), dec = step % 1 ? String(step).split('.')[1].length : 0;
+    v.classList.toggle('deg', show);
+    v.classList.toggle('range', show && !!rg);
+    this._setVal(v, show ? _dec(target, dec) + (rg ? '–' + _dec(target + rg.gap, dec) : '') : st.state === 'off' ? 'OFF' : '—');
+
+    const min = _num(at.min_temp, 7), max = _num(at.max_temp, 35), room = m === 'dead' ? null : _num(at.current_temperature, null);
+    const pc = x => max > min ? Math.max(0, Math.min(100, (x - min) / (max - min) * 100)) : 0;
+    const put = (sel, on, left, width) => {
+      const el = row.querySelector(sel);
+      el.hidden = !on;
+      if (on) { el.style.left = left + '%'; if (width !== undefined) el.style.width = width + '%'; }
+    };
+    const b = pc(target ?? 0), a = pc(room ?? 0), c = rg ? pc(target + rg.gap) : a;
+    put('.g-room', room !== null, a);
+    put('.g-set', show && !rg, b);
+    put('.g-gap', show && (!!rg || room !== null), Math.min(b, c), Math.abs(b - c));
   }
 
   // ── Service helpers ─────────────────────────────────────────────────────────
@@ -1787,15 +1861,18 @@ class NeonEntitiesCard extends HTMLElement {
     const p    = this._pend.get(entityId);
     const base = (p && Date.now() < p.until) ? p.val : cur;
     if (isNaN(base)) return;
-    const val  = parseFloat(Math.min(max, Math.max(min, base + dir * step)).toFixed(dec));
+    const rg   = clim ? climRange(at) : null;   // les deux bornes glissent ensemble, l'écart est gardé
+    const val  = parseFloat(Math.min(max - (rg ? rg.gap : 0), Math.max(min, base + dir * step)).toFixed(dec));
     if (p) clearTimeout(p.timer);
     this._haptic('selection');
-    const e = { val, dom, sent: false, until: Date.now() + 3000 };
+    const e = { val, dom, high: rg ? parseFloat((val + rg.gap).toFixed(dec)) : null, sent: false, until: Date.now() + 3000 };
     e.timer = setTimeout(() => this._flushStep(entityId), 450);
     this._pend.set(entityId, e);
-    const unit = clim ? (at.temperature_unit || '°') : (at.unit_of_measurement ? '\u202F' + at.unit_of_measurement : '');
+    const unit = at.unit_of_measurement ? '\u202F' + at.unit_of_measurement : '';
     this.shadowRoot.querySelectorAll('.row[data-entity] .num-val').forEach(v => {
-      if (v.closest('.row').dataset.entity === entityId) this._setVal(v, val.toFixed(dec) + unit);
+      const row = v.closest('.row');
+      if (row.dataset.entity !== entityId) return;
+      if (clim) this._drawClimate(row, st, val, true); else this._setVal(v, val.toFixed(dec) + unit);
     });
   }
 
@@ -1806,7 +1883,9 @@ class NeonEntitiesCard extends HTMLElement {
     p.sent  = true;
     p.until = Date.now() + 5000;   // laisse à HA (PAC, cloud) le temps de répercuter
     const r = p.dom === 'climate'
-      ? this._hass.callService('climate', 'set_temperature', { entity_id: entityId, temperature: p.val })
+      ? this._hass.callService('climate', 'set_temperature', p.high === null
+        ? { entity_id: entityId, temperature: p.val }
+        : { entity_id: entityId, target_temp_low: p.val, target_temp_high: p.high })
       // domaine de l'entité : input_number.set_value ≠ number.set_value
       : this._hass.callService(p.dom, 'set_value', { entity_id: entityId, value: p.val });
     Promise.resolve(r).catch(() => this._haptic('failure'));
@@ -2089,7 +2168,9 @@ class NeonEntitiesCardEditor extends HTMLElement {
     let dl = this.querySelector('#neon-ent-list');
     if (!dl) { dl = document.createElement('datalist'); dl.id = 'neon-ent-list'; this.appendChild(dl); }
     const ids = Object.keys(this._hass.states).sort();
-    if (dl.childElementCount === ids.length) return;
+    const cle = ids.join();
+    if (dl._cle === cle) return;
+    dl._cle = cle;
     dl.textContent = '';
     const frag = document.createDocumentFragment();
     ids.forEach(id => { const o = document.createElement('option'); o.value = id;
@@ -2403,7 +2484,7 @@ class NeonEntitiesCardEditor extends HTMLElement {
   'header.title_size': { base: 11, pas: 1, min: 6 },
   'header.font_weight': { base: 700, pas: 100, min: 100, max: 900 },
   'header.letter_spacing': { base: 2, pas: 0.5, min: -20, px: 1 },
-  'header.glow_size': { base: 12, pas: 1, min: 1 },
+  'header.glow_size': { base: 12, pas: 1, min: 0 },
   'header.icon_size': { base: n => Math.round(n('header.title_size') * 1.2), pas: 1, min: 6 },
   'header.icon_glow_size': { base: n => n('header.glow_size'), pas: 1, min: 0 },
   ctrl_width: { base: 12, pas: 1, min: 0 },
@@ -2483,10 +2564,10 @@ window.customCards.push({
   preview:     true,
 });
 
-console.info('%c NEON-ENTITIES-CARD %c v1.21.8 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
+console.info('%c NEON-ENTITIES-CARD %c v1.22.1 ', 'color:#6200EA;font-weight:bold;background:#040816', 'color:#fff;background:#444');
 
 console.info(
-  '%c 📋 neon-entities-card v1.21.8 %c Neo Tokyo ',
+  '%c 📋 neon-entities-card v1.22.1 %c Neo Tokyo ',
   'background:#6200EA;color:#000;padding:2px 4px;border-radius:3px 0 0 3px;font-weight:bold;',
   'background:#040811;color:#BB86FC;padding:2px 4px;border-radius:0 3px 3px 0;'
 );
